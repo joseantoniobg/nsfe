@@ -1,9 +1,11 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
+import { exigirSessao } from "@/lib/auth/sessao";
 import { notas } from "@/db/schema";
 import { gerarDanfse } from "@/lib/nfse/danfse";
 
 export async function GET(req: Request, ctx: RouteContext<"/notas/[id]/pdf">) {
+  await exigirSessao();
   const { id } = await ctx.params;
   const nota = await db.query.notas.findFirst({ where: eq(notas.id, Number(id)) });
   if (!nota?.xmlNfse) return new Response("NFS-e não encontrada", { status: 404 });

@@ -1,7 +1,8 @@
 "use client";
 
 import { useActionState, useState, useTransition } from "react";
-import { cancelarAction, reprocessarAction, salvarValorRecebidoAction, type EstadoForm } from "../../actions";
+import { cancelarAction, reprocessarAction, type EstadoForm } from "../../actions";
+import { salvarRecebimentoAction } from "../../contabilidade/actions";
 
 export function Reprocessar({ id }: { id: number }) {
   const [pendente, iniciar] = useTransition();
@@ -17,24 +18,49 @@ export function Reprocessar({ id }: { id: number }) {
   );
 }
 
-/** Exportação: reais que de fato entraram, que podem diferir do valor da nota pela variação do câmbio. */
-export function ValorRecebido({ id, valor }: { id: number; valor: string | null }) {
-  const [estado, acao, enviando] = useActionState(salvarValorRecebidoAction.bind(null, id), {});
+/**
+ * Recebimento: data, conta em que entrou e, na exportação, os reais que de fato entraram
+ * (podem diferir do valor da nota pela variação do câmbio). Alimenta a contabilidade.
+ */
+export function Recebimento(props: {
+  id: number;
+  exportacao: boolean;
+  recebidoEm: string | null;
+  contaId: number | null;
+  valorRecebido: string | null;
+  contas: { id: number; nome: string }[];
+}) {
+  const [estado, acao, enviando] = useActionState(salvarRecebimentoAction.bind(null, props.id), {});
   return (
-    <form action={acao} className="space-y-1">
-      <div className="flex max-w-xs gap-2">
+    <form action={acao} className="space-y-2">
+      {/* A chave recria os campos com o que foi salvo: depois da action o React 19 reseta o form,
+          e um <select> não acompanha a mudança de defaultValue sozinho. */}
+      <div
+        key={`${props.recebidoEm}|${props.contaId}|${props.valorRecebido}`}
+        className="grid max-w-2xl gap-2 sm:grid-cols-[150px_1fr_150px_auto]"
+      >
+        <input name="recebidoEm" type="date" aria-label="Data do recebimento" className="campo" defaultValue={props.recebidoEm ?? ""} />
+        <select name="contaRecebimentoId" aria-label="Conta em que entrou" className="campo" defaultValue={props.contaId ?? ""}>
+          <option value="">Conta…</option>
+          {props.contas.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.nome}
+            </option>
+          ))}
+        </select>
         <input
           name="valorRecebido"
           inputMode="decimal"
-          placeholder="Não informado"
+          placeholder={props.exportacao ? "Valor em R$" : "Valor da nota"}
           aria-label="Valor recebido em reais"
           className="campo tabular-nums"
-          defaultValue={valor ? Number(valor).toFixed(2).replace(".", ",") : ""}
+          defaultValue={props.valorRecebido ? Number(props.valorRecebido).toFixed(2).replace(".", ",") : ""}
         />
         <button className="botao-secundario shrink-0" disabled={enviando}>
           {enviando ? "Salvando…" : "Salvar"}
         </button>
       </div>
+      {props.exportacao && <p className="ajuda">Valor que caiu na conta (câmbio do fechamento). A diferença para o valor da nota vira variação cambial.</p>}
       {estado.erro && <p role="alert" className="text-sm text-erro">{estado.erro}</p>}
       {estado.ok && <p role="status" className="text-sm text-sucesso">{estado.ok}</p>}
     </form>

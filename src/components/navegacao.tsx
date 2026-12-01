@@ -2,11 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { sairAction } from "@/app/login/actions";
 
 const LINKS: [string, string][] = [
   ["/", "Emitir"],
   ["/notas", "Notas"],
   ["/clientes", "Clientes"],
+  ["/contabilidade", "Contabilidade"],
   ["/configuracao", "Configuração"],
 ];
 
@@ -33,5 +35,15 @@ export function LinksNavegacao({ caminho = null }: { caminho?: string | null }) 
 }
 
 export function Navegacao() {
-  return <LinksNavegacao caminho={usePathname()} />;
+  const caminho = usePathname();
+  return caminho === "/login" ? null : <LinksNavegacao caminho={caminho} />;
+}
+
+export function BotaoSair() {
+  if (usePathname() === "/login") return null;
+  return (
+    <form action={sairAction}>
+      <button className="botao-mini">Sair</button>
+    </form>
+  );
 }

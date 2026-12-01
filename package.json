@@ -11,12 +11,13 @@
     "db:up": "docker-compose up -d --wait",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "usuario": "tsx scripts/usuario.ts"
   },
   "dependencies": {
     "drizzle-orm": "0.45.4",
     "fast-xml-parser": "5.11.2",
-    "next": "16.4.4",
+    "next": "16.4.6",
     "node-forge": "1.4.2",
     "pdf-lib": "1.17.1",
     "postgres": "3.4.7",
@@ -36,7 +37,7 @@
     "@types/react-dom": "^19",
     "drizzle-kit": "0.31.11",
     "eslint": "^9",
-    "eslint-config-next": "16.4.4",
+    "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
