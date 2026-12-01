@@ -29,6 +29,27 @@
       "when": 1793967125802,
       "tag": "0003_tense_gabe_jones",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1794061037983,
+      "tag": "0004_pretty_texas_twister",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1794061040565,
+      "tag": "0005_contabil_integridade",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1794064173020,
+      "tag": "0006_autenticacao",
+      "breakpoints": true
     }
   ]
 }

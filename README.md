@@ -19,8 +19,24 @@ cp .env.example .env              # ajuste caminho/senha do certificado
 mkdir certs && cp ~/caminho/seu-certificado.pfx certs/certificado.pfx
 pnpm db:up                        # Postgres no Docker (porta 5433)
 pnpm db:migrate
+pnpm usuario                      # cria o login (e-mail, senha e 2FA)
 pnpm dev                          # http://localhost:3000
 ```
+
+## Acesso (login)
+
+Toda a plataforma exige login: e-mail, senha e código de 6 dígitos de um app autenticador (TOTP). Crie o usuário pelo terminal, depois das migrations:
+
+```bash
+pnpm usuario    # pede e-mail e senha, mostra o QR code para o app autenticador e confere o primeiro código
+```
+
+Rodar de novo substitui o usuário e encerra as sessões abertas (serve para trocar a senha ou o celular). Não existe tela de cadastro, de propósito.
+
+- O `proxy.ts` confere a sessão no banco em toda requisição. Cada Server Action e as rotas de PDF/XML conferem de novo.
+- Sessão de 30 dias em cookie `httpOnly`. O banco guarda só o hash do token. O botão **Sair** encerra a sessão.
+- Limite de 5 falhas por IP em 15 minutos e de 30 falhas no total por hora.
+- Em produção o cookie só trafega por HTTPS. Atrás de um proxy reverso (nginx, Caddy), ele precisa definir o `X-Forwarded-For` com o IP real do cliente.
 
 ## Primeiro uso
 
@@ -40,6 +56,25 @@ Perfil marcado como **exportação**: o cliente é estrangeiro (país + NIF) e o
 
 Variáveis da descrição: `{competencia}`, `{mes}`, `{ano}`, `{mesAno}`, `{mesAnoAnterior}`, `{valor}`, `{valorMoeda}`, `{moeda}`, `{cotacao}`, `{dataCotacao}`.
 
+## Contabilidade
+
+Seção **Contabilidade** no menu: escrituração em partidas dobradas no mesmo Postgres, a partir de janeiro/2027.
+
+- **Plano de contas** enxuto (ITG 1000) já criado pela migration, com duas contas bancárias genéricas no Disponível (renomeie na tela). Contas novas podem ser criadas na tela.
+- **Integridade no banco** (triggers): todo lançamento precisa ter débitos = créditos e ao menos duas partidas, só aceita contas analíticas ativas, e nada muda em mês fechado.
+- **Lançamentos automáticos** (Fechamento → *Gerar lançamentos automáticos*), idempotentes, de notas em **produção**:
+  - faturamento na competência da nota: D Clientes (país/exterior) / C Receita (mercado interno/exportação);
+  - recebimento (data, conta e valor informados na tela da nota): D Banco / C Clientes, e a diferença do câmbio em variação cambial ativa ou passiva;
+  - pró-labore do mês (salário mínimo × múltiplo dos Parâmetros) com 11% de INSS retido;
+  - DAS do mês, informado com o valor do PGDAS-D.
+- **Pagamentos e distribuição de lucros** pelo formulário do fechamento (D obrigação / C banco).
+- **Relatórios:** balancete, razão, DRE e balanço (com o resultado do exercício em curso no PL).
+- **Saldos de abertura** em 31/12/2026, a partir do balanço entregue pelo escritório.
+
+Rotina do mês: informar os recebimentos nas notas → gerar lançamentos → informar o DAS → lançar os pagamentos → conferir os saldos dos bancos com os extratos → fechar o mês.
+
+Testes de banco (triggers e sincronização) rodam contra um Postgres real: `TEST_DATABASE_URL=postgres://nfe:nfe@localhost:5433/nfe pnpm test` (cria e apaga um banco temporário).
+
 ## Variáveis de ambiente
 
 | Variável | Descrição |
@@ -50,6 +85,7 @@ Variáveis da descrição: `{competencia}`, `{mes}`, `{ano}`, `{mesAno}`, `{mesA
 | `NFSE_LEIAUTE` | (opcional) `atual` ou `nt009`. Por padrão, produção usa `atual` e Produção Restrita usa `nt009`; defina `nt009` quando a produção migrar |
 | `NFSE_CA_PATH` | (opcional) CA extra para validar o servidor da Sefin, se o Node não confiar na cadeia |
 | `NFSE_ASSINATURA` | (opcional) `sha256` para assinar com RSA-SHA256 em vez de RSA-SHA1 |
+| `SESSAO_SEM_HTTPS` | (opcional) `1` permite o cookie de sessão sem HTTPS com `next start` (ex.: rodar o build localmente em http) |
 | `NFSE_URL_SEFIN` | (opcional) URL alternativa da API, para testes |
 
 ## Testes
@@ -72,6 +108,7 @@ src/lib/nfse/       núcleo independente do Next
   danfse.ts         PDF
   correlacao.ts     sugestões do Anexo VIII (item LC 116 → NBS, cIndOp, cClassTrib)
 src/lib/notas.ts    fluxo de emissão / reprocessamento / cancelamento
+src/lib/contabil/   regras (puras), livro (banco) e relatórios da contabilidade
 src/app/            telas e server actions
 docs/oficial/       XSDs, notas técnicas e anexos baixados de gov.br/nfse
 ```

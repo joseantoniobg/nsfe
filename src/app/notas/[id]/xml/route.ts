@@ -1,8 +1,10 @@
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
+import { exigirSessao } from "@/lib/auth/sessao";
 import { notas } from "@/db/schema";
 
 export async function GET(_: Request, ctx: RouteContext<"/notas/[id]/xml">) {
+  await exigirSessao();
   const { id } = await ctx.params;
   const nota = await db.query.notas.findFirst({ where: eq(notas.id, Number(id)) });
   const xml = nota?.xmlNfse ?? nota?.xmlDps;

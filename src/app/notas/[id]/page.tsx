@@ -7,13 +7,28 @@ import { Voltar } from "@/components/voltar";
 import { db } from "@/db";
 import { notas } from "@/db/schema";
 import { formatarDocumento, formatarMoeda } from "@/lib/nfse/formatos";
-import { Cancelar, Reprocessar, ValorRecebido } from "./acoes-nota";
+import { contasDisponivel } from "@/lib/contabil/livro";
+import { Cancelar, Recebimento, Reprocessar } from "./acoes-nota";
 
 async function Detalhe({ params }: { params: Promise<{ id: string }> }) {
   await connection();
   const { id } = await params;
-  const nota = await db.query.notas.findFirst({ where: eq(notas.id, Number(id)), with: { cliente: true } });
+  const [nota, bancos] = await Promise.all([
+    db.query.notas.findFirst({ where: eq(notas.id, Number(id)), with: { cliente: true } }),
+    contasDisponivel(),
+  ]);
   if (!nota) notFound();
+  const recebimento = (
+    <Recebimento
+      key="recebimento"
+      id={nota.id}
+      exportacao={!!nota.moeda}
+      recebidoEm={nota.recebidoEm}
+      contaId={nota.contaRecebimentoId}
+      valorRecebido={nota.valorRecebido}
+      contas={bancos.map((b) => ({ id: b.id, nome: b.nome }))}
+    />
+  );
 
   const linhas: [string, React.ReactNode][] = [
     ["Cliente", `${nota.cliente.nome} (${nota.cliente.pais === "BR" ? formatarDocumento(nota.cliente.documento) : `NIF ${nota.cliente.documento}`})`],
@@ -24,9 +39,9 @@ async function Detalhe({ params }: { params: Promise<{ id: string }> }) {
             "Câmbio",
             `${nota.moeda} ${Number(nota.valorMoeda).toLocaleString("en-US", { minimumFractionDigits: 2 })} × ${Number(nota.cotacao).toLocaleString("pt-BR", { maximumFractionDigits: 6 })} (PTAX ${nota.dataCotacao?.split("-").reverse().join("/")})`,
           ],
-          ["Valor recebido (R$)", <ValorRecebido key="recebido" id={nota.id} valor={nota.valorRecebido} />],
         ] as [string, React.ReactNode][])
       : []),
+    ...(nota.status === "emitida" ? ([["Recebimento", recebimento]] as [string, React.ReactNode][]) : []),
     ["Competência", nota.competencia.split("-").reverse().join("/")],
     ["DPS", `série ${nota.serie}, nº ${nota.numeroDps}`],
     ["Ambiente", nota.ambiente === "1" ? "Produção" : "Produção restrita (sem valor fiscal)"],

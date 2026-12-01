@@ -4,7 +4,8 @@ import { eq } from "drizzle-orm";
 import { refresh } from "next/cache";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
-import { clientes, emitente, notas, servicos, type ComercioExterior } from "@/db/schema";
+import { exigirSessao } from "@/lib/auth/sessao";
+import { clientes, emitente, servicos, type ComercioExterior } from "@/db/schema";
 import { consultarCnpj, type DadosCnpj } from "@/lib/cnpj";
 import { importarDoAdn, importarXmls, type ResultadoImportacao, type ResultadoSincronizacao } from "@/lib/importacao";
 import { cancelarNota, emitirNota, reprocessarNota } from "@/lib/notas";
@@ -23,6 +24,7 @@ const textoOuNulo = (f: FormData, nome: string) => {
 // ---------- Emissão ----------
 
 export async function emitirAction(_: EstadoForm, form: FormData): Promise<EstadoForm> {
+  await exigirSessao();
   let id: number;
   try {
     const nota = await emitirNota({
@@ -42,6 +44,7 @@ export async function emitirAction(_: EstadoForm, form: FormData): Promise<Estad
 }
 
 export async function reprocessarAction(id: number): Promise<EstadoForm> {
+  await exigirSessao();
   try {
     const nota = await reprocessarNota(id);
     refresh();
@@ -51,19 +54,8 @@ export async function reprocessarAction(id: number): Promise<EstadoForm> {
   }
 }
 
-export async function salvarValorRecebidoAction(id: number, _: EstadoForm, form: FormData): Promise<EstadoForm> {
-  const texto = textoOuNulo(form, "valorRecebido");
-  const valor = texto ? lerValor(texto) : null;
-  if (valor !== null && !(valor > 0)) return { erro: "Informe um valor maior que zero (ou deixe em branco)." };
-  await db
-    .update(notas)
-    .set({ valorRecebido: valor?.toFixed(2) ?? null })
-    .where(eq(notas.id, id));
-  refresh();
-  return { ok: "Valor recebido salvo." };
-}
-
 export async function cancelarAction(id: number, _: EstadoForm, form: FormData): Promise<EstadoForm> {
+  await exigirSessao();
   try {
     const motivo = String(form.get("codigoMotivo")) as "1" | "2" | "9";
     await cancelarNota(id, motivo, String(form.get("motivo") ?? ""));
@@ -77,6 +69,7 @@ export async function cancelarAction(id: number, _: EstadoForm, form: FormData):
 // ---------- Clientes ----------
 
 export async function consultarCnpjAction(cnpj: string): Promise<{ dados?: DadosCnpj; erro?: string }> {
+  await exigirSessao();
   try {
     return { dados: await consultarCnpj(cnpj) };
   } catch (e) {
@@ -85,6 +78,7 @@ export async function consultarCnpjAction(cnpj: string): Promise<{ dados?: Dados
 }
 
 export async function salvarClienteAction(_: EstadoForm, form: FormData): Promise<EstadoForm> {
+  await exigirSessao();
   const id = Number(form.get("id")) || null;
   const pais = (textoOuNulo(form, "pais") ?? "BR").toUpperCase();
   const estrangeiro = pais !== "BR";
@@ -126,6 +120,7 @@ export async function salvarClienteAction(_: EstadoForm, form: FormData): Promis
 }
 
 export async function alternarClienteAtivoAction(id: number, ativo: boolean) {
+  await exigirSessao();
   await db.update(clientes).set({ ativo }).where(eq(clientes.id, id));
   refresh();
 }
@@ -139,6 +134,7 @@ const obrigatorio = (form: FormData, nome: string, rotulo: string) => {
 };
 
 export async function salvarEmitenteAction(_: EstadoForm, form: FormData): Promise<EstadoForm> {
+  await exigirSessao();
   try {
     const opSimpNac = obrigatorio(form, "opSimpNac", "situação no Simples Nacional");
     const dados = {
@@ -166,6 +162,7 @@ export async function salvarEmitenteAction(_: EstadoForm, form: FormData): Promi
 }
 
 export async function salvarServicoAction(_: EstadoForm, form: FormData): Promise<EstadoForm> {
+  await exigirSessao();
   const id = Number(form.get("id")) || null;
   try {
     const decimalOuNulo = (nome: string) => {
@@ -222,6 +219,7 @@ export async function salvarServicoAction(_: EstadoForm, form: FormData): Promis
 }
 
 export async function importarXmlsAction(_: ResultadoImportacao | { erro: string } | null, form: FormData) {
+  await exigirSessao();
   const arquivos = form.getAll("arquivos").filter((a): a is File => a instanceof File && a.size > 0);
   if (!arquivos.length) return { erro: "Selecione ao menos um XML." };
   try {
@@ -234,6 +232,7 @@ export async function importarXmlsAction(_: ResultadoImportacao | { erro: string
 }
 
 export async function importarDoAdnAction(): Promise<ResultadoSincronizacao | { erro: string }> {
+  await exigirSessao();
   try {
     const resultado = await importarDoAdn();
     refresh();

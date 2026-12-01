@@ -3,7 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import Image from "next/image";
 import Link from "next/link";
 import { Suspense } from "react";
-import { LinksNavegacao, Navegacao } from "@/components/navegacao";
+import { BotaoSair, LinksNavegacao, Navegacao } from "@/components/navegacao";
 import { SCRIPT_TEMA, SeletorTema } from "@/components/tema";
 import "./globals.css";
 
@@ -48,6 +48,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
               </Suspense>
             </nav>
             <SeletorTema />
+            <Suspense>
+              <BotaoSair />
+            </Suspense>
           </div>
         </header>
         <main className="mx-auto w-full max-w-6xl flex-1 px-4 py-8">{children}</main>

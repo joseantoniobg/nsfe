@@ -107,15 +107,27 @@ async function Lista({ de, ate }: Periodo) {
   );
 }
 
-export default async function Page(props: PageProps<"/notas">) {
-  const busca = await props.searchParams;
+async function Conteudo({ searchParams }: { searchParams: PageProps<"/notas">["searchParams"] }) {
+  // Os atalhos do filtro dependem de "hoje": calculados por requisição, não no prerender.
+  await connection();
+  const busca = await searchParams;
   const periodo = { de: dataValida(busca.de), ate: dataValida(busca.ate) };
   return (
-    <div className="cartao">
-      <h1 className="mb-4 text-lg font-semibold">Notas</h1>
+    <>
       <Filtro {...periodo} />
       <Suspense key={hrefPeriodo(periodo)} fallback={<p className="text-sm text-texto-3">Carregando…</p>}>
         <Lista {...periodo} />
+      </Suspense>
+    </>
+  );
+}
+
+export default function Page(props: PageProps<"/notas">) {
+  return (
+    <div className="cartao">
+      <h1 className="mb-4 text-lg font-semibold">Notas</h1>
+      <Suspense fallback={<p className="text-sm text-texto-3">Carregando…</p>}>
+        <Conteudo searchParams={props.searchParams} />
       </Suspense>
     </div>
   );

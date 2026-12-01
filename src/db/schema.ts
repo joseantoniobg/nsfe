@@ -1,5 +1,6 @@
 import { relations } from "drizzle-orm";
-import { boolean, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { boolean, check, date, index, integer, jsonb, numeric, pgEnum, pgTable, serial, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 
 /** Dados do prestador. Tabela de linha única (id = 1). */
 export const emitente = pgTable("emitente", {
@@ -128,6 +129,9 @@ export const notas = pgTable(
     dataCotacao: text("data_cotacao"),
     // Exportação: quanto de fato entrou em reais (câmbio do recebimento); usado no caixa
     valorRecebido: numeric("valor_recebido", { precision: 15, scale: 2 }),
+    // Recebimento (contabilidade): data em que o dinheiro entrou e em qual conta do disponível
+    recebidoEm: date("recebido_em"),
+    contaRecebimentoId: integer("conta_recebimento_id").references(() => contas.id),
     descricao: text("descricao").notNull(),
     competencia: text("competencia").notNull(), // AAAA-MM-DD
     ambiente: text("ambiente").notNull(), // 1 produção, 2 produção restrita
@@ -149,6 +153,123 @@ export const notas = pgTable(
   (t) => [uniqueIndex("notas_id_dps_idx").on(t.idDps), uniqueIndex("notas_chave_acesso_idx").on(t.chaveAcesso)],
 );
 
+// ---------- Contabilidade ----------
+
+/** Natureza do saldo: devedora (ativo, despesa) ou credora (passivo, PL, receita, retificadoras do ativo). */
+export const naturezaConta = pgEnum("natureza_conta", ["D", "C"]);
+
+/**
+ * Plano de contas. A hierarquia vem do código ("1.1.1.02" é filha de "1.1.1").
+ * Só contas analíticas recebem lançamentos. `chave` identifica as contas usadas nos lançamentos automáticos.
+ */
+export const contas = pgTable(
+  "contas",
+  {
+    id: serial("id").primaryKey(),
+    codigo: text("codigo").notNull(),
+    nome: text("nome").notNull(),
+    natureza: naturezaConta("natureza").notNull(),
+    analitica: boolean("analitica").notNull(),
+    chave: text("chave"),
+    ativa: boolean("ativa").notNull().default(true),
+    criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("contas_codigo_idx").on(t.codigo), uniqueIndex("contas_chave_idx").on(t.chave)],
+);
+
+export const origemLancamento = pgEnum("origem_lancamento", ["manual", "abertura", "nota", "recebimento", "prolabore", "das", "pagamento"]);
+
+/** Cabeçalho do lançamento. `origemRef` liga o lançamento automático ao que o gerou (ex.: "nota:12", "2027-01"). */
+export const lancamentos = pgTable(
+  "lancamentos",
+  {
+    id: serial("id").primaryKey(),
+    data: date("data").notNull(),
+    historico: text("historico").notNull(),
+    origem: origemLancamento("origem").notNull().default("manual"),
+    origemRef: text("origem_ref"),
+    criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex("lancamentos_origem_idx").on(t.origem, t.origemRef), index("lancamentos_data_idx").on(t.data)],
+);
+
+export const tipoPartida = pgEnum("tipo_partida", ["D", "C"]);
+
+/** Partidas do lançamento. O banco garante (trigger) que a soma dos débitos é igual à dos créditos. */
+export const partidas = pgTable(
+  "partidas",
+  {
+    id: serial("id").primaryKey(),
+    lancamentoId: integer("lancamento_id")
+      .notNull()
+      .references(() => lancamentos.id, { onDelete: "cascade" }),
+    contaId: integer("conta_id")
+      .notNull()
+      .references(() => contas.id),
+    tipo: tipoPartida("tipo").notNull(),
+    valor: numeric("valor", { precision: 15, scale: 2 }).notNull(),
+  },
+  (t) => [index("partidas_lancamento_idx").on(t.lancamentoId), index("partidas_conta_idx").on(t.contaId), check("partidas_valor_positivo", sql`${t.valor} > 0`)],
+);
+
+/** Meses fechados (AAAA-MM): o banco bloqueia lançamentos com data nesses meses. */
+export const periodosFechados = pgTable("periodos_fechados", {
+  competencia: text("competencia").primaryKey(),
+  fechadoEm: timestamp("fechado_em", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Parâmetros da escrituração. Tabela de linha única (id = 1). */
+export const parametrosContabeis = pgTable("parametros_contabeis", {
+  id: integer("id").primaryKey().default(1),
+  inicioEscrituracao: date("inicio_escrituracao").notNull().default("2027-01-01"),
+  proLaboreSalarios: numeric("pro_labore_salarios", { precision: 6, scale: 2 }).notNull().default("1"), // múltiplos do salário mínimo
+  aliquotaInss: numeric("aliquota_inss", { precision: 5, scale: 2 }).notNull().default("11"), // contribuinte individual (sócio)
+});
+
+/** Salário mínimo por ano (base do pró-labore). */
+export const salariosMinimos = pgTable("salarios_minimos", {
+  ano: integer("ano").primaryKey(),
+  valor: numeric("valor", { precision: 15, scale: 2 }).notNull(),
+});
+
+// ---------- Autenticação ----------
+
+/** Usuário da plataforma (hoje um só), criado pelo script `pnpm usuario`. */
+export const usuarios = pgTable("usuarios", {
+  id: serial("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  senhaHash: text("senha_hash").notNull(), // scrypt$N$r$p$sal$hash
+  totpSegredo: text("totp_segredo").notNull(), // base32
+  totpUltimoPasso: integer("totp_ultimo_passo"), // impede reusar o mesmo código
+  criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Sessões de login. O cookie leva o token; aqui fica só o SHA-256 dele. */
+export const sessoes = pgTable(
+  "sessoes",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    usuarioId: integer("usuario_id")
+      .notNull()
+      .references(() => usuarios.id, { onDelete: "cascade" }),
+    criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+    expiraEm: timestamp("expira_em", { withTimezone: true }).notNull(),
+  },
+  (t) => [index("sessoes_usuario_idx").on(t.usuarioId)],
+);
+
+/** Tentativas de login, para limitar força bruta. */
+export const tentativasLogin = pgTable(
+  "tentativas_login",
+  {
+    id: serial("id").primaryKey(),
+    ip: text("ip").notNull(),
+    sucesso: boolean("sucesso").notNull(),
+    criadoEm: timestamp("criado_em", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("tentativas_login_criado_idx").on(t.criadoEm)],
+);
+
 export const servicosRelations = relations(servicos, ({ many }) => ({ clientes: many(clientes) }));
 export const clientesRelations = relations(clientes, ({ many, one }) => ({
   notas: many(notas),
@@ -157,9 +278,19 @@ export const clientesRelations = relations(clientes, ({ many, one }) => ({
 export const notasRelations = relations(notas, ({ one }) => ({
   cliente: one(clientes, { fields: [notas.clienteId], references: [clientes.id] }),
   servico: one(servicos, { fields: [notas.servicoId], references: [servicos.id] }),
+  contaRecebimento: one(contas, { fields: [notas.contaRecebimentoId], references: [contas.id] }),
+}));
+export const lancamentosRelations = relations(lancamentos, ({ many }) => ({ partidas: many(partidas) }));
+export const partidasRelations = relations(partidas, ({ one }) => ({
+  lancamento: one(lancamentos, { fields: [partidas.lancamentoId], references: [lancamentos.id] }),
+  conta: one(contas, { fields: [partidas.contaId], references: [contas.id] }),
 }));
 
 export type Emitente = typeof emitente.$inferSelect;
 export type Servico = typeof servicos.$inferSelect;
 export type Cliente = typeof clientes.$inferSelect;
 export type Nota = typeof notas.$inferSelect;
+export type Conta = typeof contas.$inferSelect;
+export type Lancamento = typeof lancamentos.$inferSelect;
+export type Partida = typeof partidas.$inferSelect;
+export type ParametrosContabeis = typeof parametrosContabeis.$inferSelect;
